@@ -17,10 +17,11 @@ export function friendly(error) {
 async function unwrap(query) { const { data, error } = await query; if (error) throw error; return data; }
 export const api = {
   graves: () => unwrap(db().from('graves').select('id,author_name,partner_name,start_date,end_date,epitaph,sector_id,plot_row,plot_column,created_at,owner_id').order('created_at', { ascending: false }).limit(6000)),
+  plots: () => unwrap(db().from('plots').select('*').limit(1000)),
   grave: id => unwrap(db().from('graves').select('*').eq('id', id).maybeSingle()),
   createGrave: data => unwrap(db().from('graves').insert(data).select('id').single()),
-  flowers: id => unwrap(db().from('flowers').select('*,profiles(display_name)').eq('grave_id', id).order('created_at', { ascending: false }).limit(100)),
-  moreFlowers: (id, offset) => unwrap(db().from('flowers').select('*,profiles(display_name)').eq('grave_id', id).order('created_at', { ascending: false }).range(offset, offset + 99)),
+  flowers: id => unwrap(db().from('flowers').select('*,profiles(display_name)').eq('grave_id', id).order('created_at', { ascending: false }).order('id').limit(100)),
+  moreFlowers: (id, offset) => unwrap(db().from('flowers').select('*,profiles(display_name)').eq('grave_id', id).order('created_at', { ascending: false }).order('id').range(offset, offset + 99)),
   placeFlowers: data => unwrap(db().from('flowers').insert(data)),
   report: data => unwrap(db().from('reports').insert(data)),
   profile: id => unwrap(db().from('profiles').select('id,display_name').eq('id', id).maybeSingle()),

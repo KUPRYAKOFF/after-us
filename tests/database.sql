@@ -85,6 +85,26 @@ begin
 end;
 $$;
 reset role;
+set local request.jwt.claims = '{"role":"anon"}';
+set local request.headers = '{"x-forwarded-for":"198.51.100.24"}';
+set local role anon;
+do $$
+begin
+  for c in 1..3 loop
+    insert into public.graves(author_name,partner_name,start_date,end_date,sector_id,plot_row,plot_column)
+      values('Rate test','Partner','2020-01-01','2021-01-01','unsent-letters',0,c);
+  end loop;
+  begin
+    insert into public.graves(author_name,partner_name,start_date,end_date,sector_id,plot_row,plot_column)
+      values('Fourth','Partner','2020-01-01','2021-01-01','unsent-letters',0,4);
+    raise exception 'Rate limit did not reject fourth grave';
+  exception when raise_exception then
+    if sqlerrm not like 'rate_limit:%' then raise; end if;
+    insert into garden_checks values ('fourth hourly grave rejected atomically');
+  end;
+end;
+$$;
+reset role;
 update public.graves set hidden=true where author_name='Test guest';
 set local request.jwt.claims = '{"role":"anon"}';
 set local role anon;
@@ -92,7 +112,9 @@ do $$
 begin
   if exists(select 1 from public.graves where author_name='Test guest') then raise exception 'Hidden grave visible'; end if;
   if exists(select 1 from public.flowers where note=repeat('🌷',400)) then raise exception 'Hidden notes visible'; end if;
+  if not exists(select 1 from public.plots where sector_id='quiet-rain' and plot_row=0 and plot_column=1 and occupied) then raise exception 'Hidden place not reserved'; end if;
   insert into garden_checks values ('hidden grave and notes are both inaccessible');
+  insert into garden_checks values ('hidden place remains reserved without exposing story');
 end;
 $$;
 reset role;

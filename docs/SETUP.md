@@ -8,7 +8,7 @@
 
 ## Новая база при переносе
 
-Создать отдельный бесплатный Supabase-проект и выполнить `supabase/schema.sql` один раз через SQL Editor. Обновить URL и publishable key в `config.js`, а также `connect-src` в CSP внутри `index.html`. Схема не является повторно запускаемым скриптом; для дальнейших изменений делать отдельные миграции.
+Создать отдельный бесплатный Supabase-проект и выполнить `supabase/schema.sql`, затем `supabase/plot_occupancy.sql` один раз через SQL Editor. Обновить URL и publishable key в `config.js`, а также `connect-src` в CSP внутри `index.html`. Схема не является повторно запускаемым скриптом; для дальнейших изменений делать отдельные миграции.
 
 ## Вход через Google
 

@@ -1,7 +1,7 @@
 import { SECTORS, CATEGORIES, LETTERS, FLOWERS, plotLabel, parsePlot, flowerState, charCount, validateGrave, validateNote, escapeHtml as e, dateLabel, sectorName } from './domain.js';
 import { api, db, friendly } from './api.js';
 const $ = selector => document.querySelector(selector);
-const state = { graves: [], sector: SECTORS[0].id, user: null, current: null, flowers: [], loaded: false, request: 0 };
+const state = { graves: [], plots: [], sector: SECTORS[0].id, user: null, current: null, flowers: [], loaded: false, request: 0 };
 let toastTimer;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6500); }
 function openDialog(selector) { const dialog = $(selector); if (!dialog.open) dialog.showModal(); }
@@ -12,7 +12,7 @@ $('#create-sector').innerHTML = SECTORS.map(s => `<option value="${s.id}">${e(s.
 $('#report-category').innerHTML = CATEGORIES.map(c => `<option>${e(c)}</option>`).join('');
 function renderSectors() {
   $('#sectors').innerHTML = SECTORS.map(s => {
-    const count = state.graves.filter(g => g.sector_id === s.id).length;
+    const count = state.plots.filter(p => p.sector_id === s.id && p.occupied).length;
     return `<button class="sector ${state.sector === s.id ? 'selected' : ''}" data-sector="${s.id}" aria-pressed="${state.sector === s.id}"><div class="sector-top"><span class="sector-symbol" aria-hidden="true">${s.symbol}</span><span class="sector-count">${state.loaded ? `${25 - count} свободных мест` : '25 мест'}</span></div><h3>${s.name}</h3><p>${s.line}</p></button>`;
   }).join('');
   document.querySelectorAll('[data-sector]').forEach(button => button.addEventListener('click', () => { state.sector = button.dataset.sector; $('#search').value = ''; renderSectors(); renderMap(); }));
@@ -20,6 +20,7 @@ function renderSectors() {
 function renderMap() {
   $('#map-title').textContent = sectorName(state.sector);
   const plots = new Map(state.graves.filter(g => g.sector_id === state.sector).map(g => [plotLabel(g.plot_row, g.plot_column), g]));
+  const occupied = new Set(state.plots.filter(p => p.sector_id === state.sector && p.occupied).map(p => plotLabel(p.plot_row,p.plot_column)));
   const query = $('#search').value.trim().toLocaleLowerCase('ru');
   let html = '<span class="axis" aria-hidden="true"></span>' + Array.from({ length: 5 }, (_, i) => `<span class="axis" aria-hidden="true">${i + 1}</span>`).join('');
   for (let row = 0; row < 5; row++) {
@@ -27,8 +28,9 @@ function renderMap() {
     for (let column = 1; column <= 5; column++) {
       const label = plotLabel(row, column), grave = plots.get(label);
       const match = query && (label.toLowerCase() === query || (grave && `${grave.author_name} ${grave.partner_name}`.toLowerCase().includes(query)));
-      const description = grave ? `${label}: ${grave.author_name} и ${grave.partner_name}` : `Свободное место ${label}`;
-      html += `<button class="plot ${grave ? 'occupied' : 'empty'} ${match ? 'match' : ''}" data-plot="${label}" ${grave ? `data-grave="${e(grave.id)}"` : ''} aria-label="${e(description)}" title="${e(description)}" ${!state.loaded ? 'disabled' : ''}></button>`;
+      const reserved = occupied.has(label) && !grave;
+      const description = grave ? `${label}: ${grave.author_name} и ${grave.partner_name}` : reserved ? `Место ${label} недоступно` : `Свободное место ${label}`;
+      html += `<button class="plot ${grave ? 'occupied' : reserved ? 'reserved' : 'empty'} ${match ? 'match' : ''}" data-plot="${label}" ${grave ? `data-grave="${e(grave.id)}"` : ''} aria-label="${e(description)}" title="${e(description)}" ${!state.loaded || reserved ? 'disabled' : ''}></button>`;
     }
   }
   $('#plot-grid').innerHTML = html;
@@ -41,7 +43,7 @@ function card(g) { return `<button class="history-card" data-open-grave="${e(g.i
 function bindCards(root) { root.querySelectorAll('[data-open-grave]').forEach(button => button.addEventListener('click', () => { if ($('#profile-dialog').open) $('#profile-dialog').close(); navigateGrave(button.dataset.openGrave); })); }
 $('#search').addEventListener('input', renderMap);
 async function refresh() {
-  try { state.graves = await api.graves(); state.loaded = true; $('#load-status').textContent = state.graves.length ? `${state.graves.length} историй в саду. Выберите надгробие или свободное место.` : 'В саду пока тихо. Первая история может быть вашей.'; $('#load-status').classList.remove('error'); renderSectors(); renderMap(); }
+  try { [state.graves,state.plots] = await Promise.all([api.graves(),api.plots()]); state.loaded = true; $('#load-status').textContent = state.graves.length ? `${state.graves.length} историй в саду. Выберите надгробие или свободное место.` : 'В саду пока тихо. Первая история может быть вашей.'; $('#load-status').classList.remove('error'); renderSectors(); renderMap(); }
   catch (error) { state.loaded = false; $('#load-status').classList.add('error'); $('#load-status').textContent = friendly(error); const button = document.createElement('button'); button.textContent = 'Попробовать снова'; button.className = 'text-button retry'; button.addEventListener('click', refresh); $('#load-status').append(button); renderMap(); }
 }
 function createDialog(plot) {
@@ -66,6 +68,7 @@ $('#create-form').addEventListener('submit', event => {
   submission(form, async () => {
     const data = Object.fromEntries(new FormData(form));
     const record = validateGrave({ author_name: data.author_name.trim(), partner_name: data.partner_name.trim(), start_date: data.start_date, end_date: data.end_date, epitaph: data.epitaph.trim(), story: data.story.trim(), sector_id: data.sector_id, ...parsePlot(data.plot) });
+    if (state.plots.some(p=>p.sector_id===record.sector_id && p.plot_row===record.plot_row && p.plot_column===record.plot_column && p.occupied)) throw new Error('Это место уже занято или недоступно. Выберите другое.');
     if (!form.elements.consent.checked) throw new Error('Подтвердите, что понимаете публичность истории.');
     if (state.user) await api.ensureProfile(state.user);
     const created = await api.createGrave(record);
@@ -137,6 +140,7 @@ async function route() {
   if (hash.has('grave')) { if ($('#profile-dialog').open) $('#profile-dialog').close(); await showGrave(hash.get('grave')); }
   else if (hash.has('profile')) await profile(hash.get('profile'));
   else if (location.hash === '#mine') await profile(state.user?.id, true);
+  else { state.request++; if ($('#grave-dialog').open) $('#grave-dialog').close(); if ($('#profile-dialog').open) $('#profile-dialog').close(); }
 }
 async function login() { try { await api.google(); } catch (error) { toast(friendly(error)); } }
 $('#login').addEventListener('click', () => state.user ? (location.hash = 'mine') : login());

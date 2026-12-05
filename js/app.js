@@ -1,8 +1,9 @@
-import { SECTORS, CATEGORIES, LETTERS, FLOWERS, plotLabel, parsePlot, flowerState, charCount, validateGrave, validateNote, escapeHtml as e, dateLabel, sectorName } from './domain.js';
+import { SECTORS, CATEGORIES, FLOWERS, plotLabel, parsePlot, flowerState, charCount, validateGrave, validateNote, escapeHtml as e, dateLabel, sectorName } from './domain.js';
 import { api, db, friendly } from './api.js';
 import {DraftManager} from './drafts.js';
 import {AccountFeatures} from './account.js';
 import {translateDOM} from './i18n.js';
+import {GardenMap} from './garden-map.js';
 const $ = selector => document.querySelector(selector);
 const state = { graves: [], plots: [], sector: SECTORS[0].id, user: null, profile:null, current: null, flowers: [], loaded: false, request: 0 };
 let toastTimer;
@@ -11,36 +12,26 @@ function openDialog(selector) { const dialog = $(selector); if (!dialog.open) di
 const draftManager=new DraftManager({api,state,toast});
 const features=new AccountFeatures({api,state,toast,openDialog,createDialog,navigateGrave,card,bindCards,drafts:draftManager,refresh});
 translateDOM();
+const gardenMap=new GardenMap({viewport:$('#garden-viewport'),world:$('#garden-world'),onSector:id=>{if(id)state.sector=id;renderSectors();},onPlot:(sector,plot,grave)=>{state.sector=sector;gardenMap.setActive(sector);renderSectors();grave?navigateGrave(grave):createDialog(plot);}});
 function closeDialog(dialog) { if(dialog.id==='create-dialog')draftManager.flush();dialog.close(); if (['grave-dialog','profile-dialog','admin-dialog'].includes(dialog.id)) history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => closeDialog(button.closest('dialog'))));
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('cancel', () => { if (['grave-dialog', 'profile-dialog'].includes(dialog.id)) history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }));
 $('#create-sector').innerHTML = SECTORS.map(s => `<option value="${s.id}">${e(s.name)}</option>`).join('');
 $('#report-category').innerHTML = CATEGORIES.map(c => `<option>${e(c)}</option>`).join('');
 function renderSectors() {
+  if($('#sectors').children.length===SECTORS.length){
+    $('#sectors').querySelectorAll('[data-sector]').forEach(button=>{button.setAttribute('aria-pressed',gardenMap.active===button.dataset.sector);button.querySelector('small').textContent=`${state.loaded?25-state.plots.filter(p=>p.sector_id===button.dataset.sector&&p.occupied).length:25}/25`;});return;
+  }
   $('#sectors').innerHTML = SECTORS.map(s => {
     const count = state.plots.filter(p => p.sector_id === s.id && p.occupied).length;
-    return `<button class="sector ${state.sector === s.id ? 'selected' : ''}" data-sector="${s.id}" aria-pressed="${state.sector === s.id}"><div class="sector-top"><span class="sector-symbol" aria-hidden="true">${s.symbol}</span><span class="sector-count">${state.loaded ? `${25 - count} свободных мест` : '25 мест'}</span></div><h3>${s.name}</h3><p>${s.line}</p></button>`;
+    return `<button class="sector-shortcut" data-sector="${s.id}" aria-pressed="${gardenMap.active === s.id}"><span aria-hidden="true">${s.symbol}</span>${e(s.name)}<small>${state.loaded?25-count:25}/25</small></button>`;
   }).join('');
-  document.querySelectorAll('[data-sector]').forEach(button => button.addEventListener('click', () => { state.sector = button.dataset.sector; $('#search').value = ''; renderSectors(); renderMap(); }));
+  $('#sectors').querySelectorAll('[data-sector]').forEach(button => button.addEventListener('click', () => { state.sector=button.dataset.sector;gardenMap.focusSector(state.sector);renderSectors(); }));
 }
 function renderMap() {
-  $('#map-title').textContent = sectorName(state.sector);
-  const plots = new Map(state.graves.filter(g => g.sector_id === state.sector).map(g => [plotLabel(g.plot_row, g.plot_column), g]));
-  const occupied = new Set(state.plots.filter(p => p.sector_id === state.sector && p.occupied).map(p => plotLabel(p.plot_row,p.plot_column)));
+  gardenMap.setData(state.graves,state.plots,state.loaded);
   const query = $('#search').value.trim().toLocaleLowerCase('ru');
-  let html = '<span class="axis" aria-hidden="true"></span>' + Array.from({ length: 5 }, (_, i) => `<span class="axis" aria-hidden="true">${i + 1}</span>`).join('');
-  for (let row = 0; row < 5; row++) {
-    html += `<span class="axis" aria-hidden="true">${LETTERS[row]}</span>`;
-    for (let column = 1; column <= 5; column++) {
-      const label = plotLabel(row, column), grave = plots.get(label);
-      const match = query && (label.toLowerCase() === query || (grave && `${grave.author_name} ${grave.partner_name}`.toLowerCase().includes(query)));
-      const reserved = occupied.has(label) && !grave;
-      const description = grave ? `${label}: ${grave.author_name} и ${grave.partner_name}` : reserved ? `Место ${label} недоступно` : `Свободное место ${label}`;
-      html += `<button class="plot ${grave ? 'occupied' : reserved ? 'reserved' : 'empty'} ${match ? 'match' : ''}" data-plot="${label}" ${grave ? `data-grave="${e(grave.id)}"` : ''} aria-label="${e(description)}" title="${e(description)}" ${!state.loaded || reserved ? 'disabled' : ''}></button>`;
-    }
-  }
-  $('#plot-grid').innerHTML = html;
-  $('#plot-grid').querySelectorAll('[data-plot]').forEach(button => button.addEventListener('click', () => button.dataset.grave ? navigateGrave(button.dataset.grave) : createDialog(button.dataset.plot)));
+  gardenMap.setQuery(query);
   const matches = query ? state.graves.filter(g => `${g.author_name} ${g.partner_name} ${plotLabel(g.plot_row, g.plot_column)}`.toLocaleLowerCase('ru').includes(query)) : [];
   $('#search-results').innerHTML = query ? (matches.length ? matches.slice(0, 60).map(card).join('') : '<p class="empty-message">Такой истории пока нет. Можно выбрать свободное место на карте.</p>') : '';
   bindCards($('#search-results'));
@@ -91,7 +82,7 @@ async function showGrave(id) {
     const grave = await api.grave(id);
     if (request !== state.request) return;
     if (!grave) { $('#grave-content').innerHTML = '<h2 id="grave-title">Тихое место</h2><p class="muted">История не найдена или скрыта по обращению.</p>'; state.current = null; return; }
-    state.current = grave;
+    state.current = grave;state.sector=grave.sector_id;gardenMap.setActive(grave.sector_id);renderSectors();
     $('#grave-content').innerHTML = `<div class="memorial"><p class="grave-address">Сектор ${e(sectorName(grave.sector_id))} · место ${plotLabel(grave.plot_row, grave.plot_column)}</p><div class="tombstone"><span aria-hidden="true">❀</span><h2 id="grave-title">${e(grave.author_name)}<span>&</span>${e(grave.partner_name)}</h2><p class="dates">${dateLabel(grave.start_date)}<br>— ${dateLabel(grave.end_date)}</p>${grave.epitaph ? `<p class="epitaph">«${e(grave.epitaph)}»</p>` : ''}</div><div class="grave-tools"><button id="share">Ссылка на историю</button>${grave.owner_id ? `<button class="profile-link" data-profile="${e(grave.owner_id)}">Аккаунт автора</button>` : '<span>Опубликовано без аккаунта</span>'}<button id="report">Пожаловаться</button></div></div><section class="story-section"><h3>То, что было между нами</h3><p class="story-text">${e(grave.story || 'Иногда всё уже сказано.')}</p></section><div class="customization"><span>Надгробие, шрифты, оградки и декор</span><span class="soon">Позже</span></div><section class="flowers-section"><h3>Оставить немного тепла</h3><p class="small-text">Цветы будут свежими три дня и увянут через неделю. Записка останется здесь.</p><form id="flowers-form"><div class="flower-types" role="radiogroup" aria-label="Выберите цветы">${Object.entries(FLOWERS).map(([key, f], i) => `<label class="flower-type"><input type="radio" name="kind" value="${key}" ${i === 0 ? 'checked' : ''}><span aria-hidden="true">${f.symbol}</span>${f.label}</label>`).join('')}</div>${state.user ? '' : '<label>Ваше имя <span class="optional">необязательно</span><input name="visitor_name" maxlength="80" placeholder="Гость"></label>'}<label>Записка <span class="optional">необязательно</span><textarea name="note" id="note-input" rows="3" maxlength="800" aria-describedby="note-count" placeholder="Несколько слов поддержки…"></textarea></label><div class="note-counter" id="note-count">0 / 400</div><p class="form-error" role="alert"></p><button class="button primary full" type="submit">Возложить цветы</button></form><div id="notes" class="note-list" aria-live="polite"><p class="muted">Загружаем записки…</p></div></section>`;
     $('#share').addEventListener('click', async () => { try { await navigator.clipboard.writeText(new URL(`#grave=${grave.id}`, location.href).href); toast('Ссылка скопирована.'); } catch { toast(`Адрес истории: ${location.href}`); } });
     $('#report').addEventListener('click', () => { $('#report-form').reset(); $('#report-form .form-error').textContent = ''; openDialog('#report-dialog'); });

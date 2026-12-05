@@ -10,6 +10,7 @@
   <title>После нас — кладбище отношений</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="garden.css">
   <script defer src="assets/supabase-2.120.0.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
@@ -34,11 +35,13 @@
     <div class="stats wrap" aria-label="О кладбище"><div><strong>9</strong><span>поэтичных секторов</span></div><div><strong>225</strong><span>мест для ваших историй</span></div><div><span class="stats-flower">❀</span><span>Цветы вянут. Слова остаются.</span></div></div>
     <section class="cemetery-section wrap" id="cemetery" aria-labelledby="cemetery-title">
       <div class="section-top"><div><div class="eyebrow">ВЫБЕРИТЕ СВОЁ МЕСТО</div><h2 id="cemetery-title">Девять оттенков прощания</h2></div><p>У каждого сектора — своё настроение.<br>Найдите то, которое ближе вам.</p></div>
-      <div class="sector-grid" id="sectors" aria-label="Сектора кладбища"></div>
-      <section class="explorer" id="explorer" aria-labelledby="map-title">
-        <div class="explorer-head"><div><span class="eyebrow">КАРТА СЕКТОРА · 5 × 5</span><h3 id="map-title">Тихих дождей</h3></div><label class="search-label"><span class="sr-only">Найти историю по имени или адресу</span><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя или место, например C3" autocomplete="off"></label></div>
+      <section class="explorer cemetery-explorer" id="explorer" aria-labelledby="map-title">
+        <div class="explorer-head"><div><span class="eyebrow" data-i18n="map.eyebrow">ВСЁ КЛАДБИЩЕ · 9 СЕКТОРОВ · 225 МЕСТ</span><h3 id="map-title" data-i18n="map.title">Сад целиком</h3></div><label class="search-label"><span class="sr-only">Найти историю по имени или адресу</span><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя или место, например C3" autocomplete="off"></label></div>
         <div id="load-status" class="load-status" role="status">Открываем калитку…</div>
-        <div class="map-layout"><div class="map-scroll" tabindex="0" aria-label="Карта сектора. Прокручивайте, чтобы увидеть все места."><div id="plot-grid" class="plot-grid" role="group" aria-label="Места сектора"></div></div><aside class="map-aside"><div class="arch-icon" aria-hidden="true">❀</div><h4>Место для вашей истории</h4><p>Нажмите на свободное место, чтобы создать могилу, или на надгробие — чтобы прочитать историю.</p><div class="legend"><span><i class="legend-empty"></i> Свободное место</span><span><i class="legend-grave"></i> Чья-то история</span></div><p class="small-text">Адрес состоит из сектора и места.<br>Например: Тихих дождей, C3.</p></aside></div>
+        <div class="garden-toolbar"><div class="garden-zoom" role="group" aria-label="Масштаб карты"><button id="map-zoom-out" type="button" aria-label="Отдалить карту">−</button><output id="map-scale" aria-label="Масштаб относительно общего вида">100%</output><button id="map-zoom-in" type="button" aria-label="Приблизить карту">+</button></div><button class="button outline small" id="map-fit" type="button" data-i18n="map.fit">Всё кладбище</button><p data-i18n="map.hint">Колёсико — масштаб, перетаскивание — камера. На телефоне — двумя пальцами.</p></div>
+        <div class="garden-frame"><div id="garden-viewport" class="garden-viewport" tabindex="0" role="region" aria-label="Интерактивная карта всего кладбища" aria-describedby="map-keyboard-help"><div id="garden-world" class="garden-world"></div></div><div class="garden-pan" role="group" aria-label="Перемещение камеры"><button type="button" data-camera-pan="0,110" aria-label="Переместить камеру вверх">↑</button><button type="button" data-camera-pan="110,0" aria-label="Переместить камеру влево">←</button><button type="button" data-camera-pan="-110,0" aria-label="Переместить камеру вправо">→</button><button type="button" data-camera-pan="0,-110" aria-label="Переместить камеру вниз">↓</button></div><span class="garden-map-caption" aria-hidden="true">ПОСЛЕ НАС · САД ПАМЯТИ</span></div>
+        <div class="garden-map-footer"><div class="legend"><span><i class="legend-empty"></i> Свободное место</span><span><i class="legend-grave"></i> Чья-то история</span></div><p id="map-keyboard-help" data-i18n="map.keyboard">Выберите карту клавишей Tab: стрелки перемещают камеру, +/− меняют масштаб, 0 возвращает общий вид.</p></div>
+        <div class="sector-shortcuts" id="sectors" role="group" aria-label="Приблизить сектор"></div>
         <div id="search-results" class="search-results"></div>
       </section>
     </section>

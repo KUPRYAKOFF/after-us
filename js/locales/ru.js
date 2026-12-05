@@ -1,4 +1,8 @@
 export default {
+  'map.eyebrow':'ВСЁ КЛАДБИЩЕ · 9 СЕКТОРОВ · 225 МЕСТ', 'map.title':'Сад целиком', 'map.fit':'Всё кладбище',
+  'map.hint':'Колёсико — масштаб, перетаскивание — камера. На телефоне — двумя пальцами.',
+  'map.keyboard':'Выберите карту клавишей Tab: стрелки перемещают камеру, +/− меняют масштаб, 0 возвращает общий вид.',
+  'map.free':'свободно', 'map.emptyPlot':'Свободное место', 'map.unavailable':'Место недоступно', 'map.worldLabel':'Всё кладбище: {count} мест',
   'account.title':'Мой сад памяти', 'account.name':'Как к вам обращаться?', 'account.nameHint':'Введите своё имя или псевдоним. Оно будет видно в профиле и рядом с вашими записками.',
   'account.nameLabel':'Ваше имя', 'account.complete':'Завершить регистрацию', 'account.nameRequired':'Введите имя: от 1 до 80 символов.',
   'account.profileSaved':'Имя сохранено.', 'account.login':'Войти с Google', 'account.logout':'Выйти из аккаунта', 'account.savedName':'Имя в сервисе',

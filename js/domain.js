@@ -50,3 +50,10 @@ export function validateNote(note) {
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 export function dateLabel(value) { return new Date(`${value}T12:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); }
 export function sectorName(id) { return SECTORS.find(s => s.id === id)?.name ?? id; }
+export function donationUrl(value) {
+  const input=value.trim();if(!input)return '';
+  if(input.length>2048||/\s/.test(input))throw new Error('Укажите корректную HTTPS-ссылку без логина и пароля в адресе.');
+  let url;try{url=new URL(input);}catch{throw new Error('Укажите корректную HTTPS-ссылку без логина и пароля в адресе.');}
+  if(url.protocol!=='https:'||url.username||url.password||!url.hostname.includes('.'))throw new Error('Укажите корректную HTTPS-ссылку без логина и пароля в адресе.');
+  return url.href;
+}

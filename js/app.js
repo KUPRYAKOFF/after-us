@@ -1,11 +1,17 @@
 import { SECTORS, CATEGORIES, LETTERS, FLOWERS, plotLabel, parsePlot, flowerState, charCount, validateGrave, validateNote, escapeHtml as e, dateLabel, sectorName } from './domain.js';
 import { api, db, friendly } from './api.js';
+import {DraftManager} from './drafts.js';
+import {AccountFeatures} from './account.js';
+import {translateDOM} from './i18n.js';
 const $ = selector => document.querySelector(selector);
-const state = { graves: [], plots: [], sector: SECTORS[0].id, user: null, current: null, flowers: [], loaded: false, request: 0 };
+const state = { graves: [], plots: [], sector: SECTORS[0].id, user: null, profile:null, current: null, flowers: [], loaded: false, request: 0 };
 let toastTimer;
 function toast(message) { const notice = $('#toast'); const topDialog = [...document.querySelectorAll('dialog[open]')].at(-1); (topDialog || document.body).append(notice); notice.textContent = message; notice.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { notice.hidden = true; }, 6500); }
 function openDialog(selector) { const dialog = $(selector); if (!dialog.open) dialog.showModal(); }
-function closeDialog(dialog) { dialog.close(); if (dialog.id === 'grave-dialog' || dialog.id === 'profile-dialog') history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }
+const draftManager=new DraftManager({api,state,toast});
+const features=new AccountFeatures({api,state,toast,openDialog,createDialog,navigateGrave,card,bindCards,drafts:draftManager,refresh});
+translateDOM();
+function closeDialog(dialog) { if(dialog.id==='create-dialog')draftManager.flush();dialog.close(); if (['grave-dialog','profile-dialog','admin-dialog'].includes(dialog.id)) history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => closeDialog(button.closest('dialog'))));
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('cancel', () => { if (['grave-dialog', 'profile-dialog'].includes(dialog.id)) history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }));
 $('#create-sector').innerHTML = SECTORS.map(s => `<option value="${s.id}">${e(s.name)}</option>`).join('');
@@ -46,10 +52,10 @@ async function refresh() {
   try { [state.graves,state.plots] = await Promise.all([api.graves(),api.plots()]); state.loaded = true; $('#load-status').textContent = state.graves.length ? `${state.graves.length} историй в саду. Выберите надгробие или свободное место.` : 'В саду пока тихо. Первая история может быть вашей.'; $('#load-status').classList.remove('error'); renderSectors(); renderMap(); }
   catch (error) { state.loaded = false; $('#load-status').classList.add('error'); $('#load-status').textContent = friendly(error); const button = document.createElement('button'); button.textContent = 'Попробовать снова'; button.className = 'text-button retry'; button.addEventListener('click', refresh); $('#load-status').append(button); renderMap(); }
 }
-function createDialog(plot) {
+async function createDialog(plot) {
   const form = $('#create-form');
-  form.elements.sector_id.value = state.sector;
-  if (plot) form.elements.plot.value = plot;
+  await draftManager.open(plot,state.sector);
+  if(state.profile&&!form.elements.author_name.value)form.elements.author_name.value=state.profile.display_name;
   form.querySelector('.form-error').textContent = '';
   $('#create-owner-note').textContent = state.user ? 'История будет привязана к вашему аккаунту и появится в разделе «Мои могилы».' : 'Без входа история останется в саду, но не будет привязана к вашему аккаунту.';
   openDialog('#create-dialog');
@@ -70,9 +76,10 @@ $('#create-form').addEventListener('submit', event => {
     const record = validateGrave({ author_name: data.author_name.trim(), partner_name: data.partner_name.trim(), start_date: data.start_date, end_date: data.end_date, epitaph: data.epitaph.trim(), story: data.story.trim(), sector_id: data.sector_id, ...parsePlot(data.plot) });
     if (state.plots.some(p=>p.sector_id===record.sector_id && p.plot_row===record.plot_row && p.plot_column===record.plot_column && p.occupied)) throw new Error('Это место уже занято или недоступно. Выберите другое.');
     if (!form.elements.consent.checked) throw new Error('Подтвердите, что понимаете публичность истории.');
-    if (state.user) await api.ensureProfile(state.user);
+    if (!await features.requireProfile())return;
+    await draftManager.flush();
     const created = await api.createGrave(record);
-    $('#create-dialog').close(); form.reset(); state.sector = record.sector_id;
+    $('#create-dialog').close(); await draftManager.published(); state.sector = record.sector_id;
     await refresh(); navigateGrave(created.id); toast('У вашей истории теперь есть место. Берегите себя.');
   });
 });
@@ -93,7 +100,7 @@ async function showGrave(id) {
       event.preventDefault(); const form = event.currentTarget;
       submission(form, async () => {
         const data = Object.fromEntries(new FormData(form)); validateNote(data.note.trim());
-        if (state.user) await api.ensureProfile(state.user);
+        if (!await features.requireProfile())return;
         await api.placeFlowers({ grave_id: grave.id, kind: data.kind, note: data.note.trim(), visitor_name: (data.visitor_name || 'Гость').trim() || 'Гость' });
         form.reset(); $('#note-count').textContent = '0 / 400'; toast('Цветы оставлены. Ваши слова останутся здесь.'); await loadFlowers(grave.id);
       });
@@ -120,10 +127,11 @@ function renderNotes(hasMore = false) {
 }
 $('#report-form').addEventListener('submit', event => {
   event.preventDefault(); const form = event.currentTarget;
-  submission(form, async () => { if (!state.current) throw new Error('Откройте историю заново.'); const data = Object.fromEntries(new FormData(form)); await api.report({ grave_id: state.current.id, category: data.category, details: data.details.trim() }); $('#report-dialog').close(); form.reset(); toast('Обращение отправлено владельцу сервиса. Спасибо.'); });
+  submission(form, async () => { if (!state.current) throw new Error('Откройте историю заново.'); if(!await features.requireProfile())return;const data = Object.fromEntries(new FormData(form)); await api.report({ grave_id: state.current.id, category: data.category, details: data.details.trim() }); $('#report-dialog').close(); form.reset(); toast('Обращение отправлено владельцу сервиса. Спасибо.'); });
 });
 function bindProfiles(root) { root.querySelectorAll('[data-profile]').forEach(button => button.addEventListener('click', () => { $('#grave-dialog').close(); location.hash = `profile=${button.dataset.profile}`; })); }
 async function profile(id, own = false) {
+  if(own)return features.open();
   const request = ++state.request;
   openDialog('#profile-dialog'); $('#profile-content').innerHTML = '<p class="muted">Открываем сад памяти…</p>';
   try {
@@ -137,10 +145,13 @@ async function profile(id, own = false) {
 }
 async function route() {
   const hash = new URLSearchParams(location.hash.slice(1));
+  const target=hash.has('grave')?'grave-dialog':hash.has('profile')||location.hash==='#mine'?'profile-dialog':location.hash==='#admin'?'admin-dialog':null;
+  for(const id of ['grave-dialog','profile-dialog','admin-dialog']){if(id!==target&&$(`#${id}`).open)$(`#${id}`).close();}
   if (hash.has('grave')) { if ($('#profile-dialog').open) $('#profile-dialog').close(); await showGrave(hash.get('grave')); }
   else if (hash.has('profile')) await profile(hash.get('profile'));
   else if (location.hash === '#mine') await profile(state.user?.id, true);
-  else { state.request++; if ($('#grave-dialog').open) $('#grave-dialog').close(); if ($('#profile-dialog').open) $('#profile-dialog').close(); }
+  else if(location.hash==='#admin')await features.admin();
+  else { state.request++; if ($('#grave-dialog').open) $('#grave-dialog').close(); if ($('#profile-dialog').open) $('#profile-dialog').close();if($('#admin-dialog').open)$('#admin-dialog').close(); }
 }
 async function login() { try { await api.google(); } catch (error) { toast(friendly(error)); } }
 $('#login').addEventListener('click', () => state.user ? (location.hash = 'mine') : login());
@@ -148,7 +159,7 @@ $('#mine').addEventListener('click', () => location.hash === '#mine' ? profile(s
 function updateAuth() { $('#login').textContent = state.user ? 'Мой аккаунт' : 'G  Войти с Google'; }
 window.addEventListener('hashchange', route);
 renderSectors(); renderMap();
-try { const session = await api.session(); state.user = session?.user || null; if (state.user) await api.ensureProfile(state.user); updateAuth(); db().auth.onAuthStateChange((_event, session) => { state.user = session?.user || null; updateAuth(); }); } catch (error) { toast(friendly(error)); }
+try { const session = await api.session(); await features.syncAuth(session); db().auth.onAuthStateChange((_event, session) => { setTimeout(()=>features.syncAuth(session).catch(error=>toast(friendly(error))),0); }); } catch (error) { toast(friendly(error)); }
 await refresh(); await route();
 // Flower freshness is derived from timestamps, including while a page stays open.
 setInterval(() => { if ($('#grave-dialog').open && $('#notes') && state.current) renderNotes(!!$('#more-notes')); }, 60000);

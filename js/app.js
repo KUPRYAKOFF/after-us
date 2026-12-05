@@ -3,7 +3,7 @@ import { api, db, friendly } from './api.js';
 const $ = selector => document.querySelector(selector);
 const state = { graves: [], plots: [], sector: SECTORS[0].id, user: null, current: null, flowers: [], loaded: false, request: 0 };
 let toastTimer;
-function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 6500); }
+function toast(message) { const notice = $('#toast'); const topDialog = [...document.querySelectorAll('dialog[open]')].at(-1); (topDialog || document.body).append(notice); notice.textContent = message; notice.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { notice.hidden = true; }, 6500); }
 function openDialog(selector) { const dialog = $(selector); if (!dialog.open) dialog.showModal(); }
 function closeDialog(dialog) { dialog.close(); if (dialog.id === 'grave-dialog' || dialog.id === 'profile-dialog') history.replaceState(null, '', location.pathname + location.search + '#cemetery'); }
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => closeDialog(button.closest('dialog'))));
